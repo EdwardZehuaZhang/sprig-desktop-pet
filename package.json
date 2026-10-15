@@ -1,0 +1,15 @@
+{
+  "name": "sprig-desktop-pet",
+  "version": "0.1.0",
+  "description": "Sprig, a mint dragon desktop pet for macOS that nudges you off the screen.",
+  "private": true,
+  "type": "module",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "electron": "^44.7.2"
+  }
+}

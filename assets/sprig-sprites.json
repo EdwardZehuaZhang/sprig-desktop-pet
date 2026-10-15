@@ -1,0 +1,67 @@
+{
+  "name": "sprig",
+  "frameWidth": 343,
+  "frameHeight": 318,
+  "frameCount": 8,
+  "layout": "horizontal-strip",
+  "anchor": "bottom-centre",
+  "rotation": "clockwise from front, 45 degrees per frame",
+  "frames": [
+    {
+      "index": 0,
+      "dir": "s",
+      "facing": "front",
+      "file": "frames/sprig-s.png",
+      "x": 0
+    },
+    {
+      "index": 1,
+      "dir": "se",
+      "facing": "front-right",
+      "file": "frames/sprig-se.png",
+      "x": 343
+    },
+    {
+      "index": 2,
+      "dir": "e",
+      "facing": "right",
+      "file": "frames/sprig-e.png",
+      "x": 686
+    },
+    {
+      "index": 3,
+      "dir": "ne",
+      "facing": "back-right",
+      "file": "frames/sprig-ne.png",
+      "x": 1029
+    },
+    {
+      "index": 4,
+      "dir": "n",
+      "facing": "back",
+      "file": "frames/sprig-n.png",
+      "x": 1372
+    },
+    {
+      "index": 5,
+      "dir": "nw",
+      "facing": "back-left",
+      "file": "frames/sprig-nw.png",
+      "x": 1715
+    },
+    {
+      "index": 6,
+      "dir": "w",
+      "facing": "left",
+      "file": "frames/sprig-w.png",
+      "x": 2058
+    },
+    {
+      "index": 7,
+      "dir": "sw",
+      "facing": "front-left",
+      "file": "frames/sprig-sw.png",
+      "x": 2401
+    }
+  ]
+}
