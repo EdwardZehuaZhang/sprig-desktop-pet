@@ -18,6 +18,7 @@ export const PAUSE_MAX = 6;
 export const ARRIVE_RADIUS = 3; // px. This close counts as there.
 export const BRAKE_DISTANCE = 20; // px ahead to aim for when a leg times out
 export const MIN_HOP = 40; // px. Shorter walks look like twitching.
+export const EDGE_MARGIN = 12; // px. Targets stay this far inside the box, since he can curve a little past a target as he turns.
 
 const rand = (min, max) => min + Math.random() * (max - min);
 
@@ -30,12 +31,16 @@ export function pickTarget(pet, bounds, legTime) {
     const dist = rand(MIN_HOP, reach);
     const x = pet.pos.x + Math.cos(angle) * dist;
     const y = pet.pos.y + Math.sin(angle) * dist;
-    if (x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom) {
+    const m = EDGE_MARGIN;
+    if (x >= bounds.left + m && x <= bounds.right - m && y >= bounds.top + m && y <= bounds.bottom - m) {
       return { x, y };
     }
   }
   // Stuck in a corner: head somewhere random on screen instead.
-  return { x: rand(bounds.left, bounds.right), y: rand(bounds.top, bounds.bottom) };
+  return {
+    x: rand(bounds.left + EDGE_MARGIN, bounds.right - EDGE_MARGIN),
+    y: rand(bounds.top + EDGE_MARGIN, bounds.bottom - EDGE_MARGIN),
+  };
 }
 
 export const wander = {
