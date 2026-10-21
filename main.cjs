@@ -1,5 +1,6 @@
-// Sprig's main process: one invisible sheet of glass over the desktop, and a
-// tray menu to put him to bed.
+// Sprig's main process: one invisible sheet of glass over the desktop, the
+// cards he drags in (camera, focus timer), the focus timer itself, noticing
+// when she is working, and a tray menu.
 //
 // The window is transparent, frameless, always on top and the size of the
 // primary display's work area (the screen minus the menu bar and Dock). It
@@ -7,14 +8,23 @@
 // while the pointer is over Sprig himself. The page decides that by checking
 // the alpha of his drawing under the pointer and tells us through IPC.
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, screen, ipcMain } = require("electron");
+const { app, BrowserWindow, Tray, Menu, nativeImage, screen, ipcMain, session, systemPreferences, shell, powerMonitor } = require("electron");
 const path = require("node:path");
+const fs = require("node:fs");
+const { execFile } = require("node:child_process");
+
+const DEMO = process.env.SPRIG_DEMO === "1";
 
 let win = null;
 let tray = null;
+let card = null; // the camera card window, while there is one
+let area = null; // the glass's work area, to turn page px into screen px
+let focus = null; // the running focus timer: { minutes, endsAt, tick }
+let seen = { app: null, since: 0 }; // the work app she has been in, and since when (ms)
+let lastOffer = 0; // when Sprig last offered a focus timer (ms)
 
 function createWindow() {
-  const area = screen.getPrimaryDisplay().workArea;
+  area = screen.getPrimaryDisplay().workArea;
 
   win = new BrowserWindow({
     x: area.x,
@@ -44,7 +54,9 @@ function createWindow() {
   });
 
   // Above normal windows, and on every desktop, including full screen apps.
-  win.setAlwaysOnTop(true, "floating");
+  // One level higher than the camera card, so Sprig stays in front of the
+  // card he is holding.
+  win.setAlwaysOnTop(true, "pop-up-menu");
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
 
   // Start fully click-through. `forward` keeps mouse move events coming to
@@ -57,7 +69,8 @@ function createWindow() {
   // stretch the glass to the new work area.
   const refit = () => {
     if (!win || win.isDestroyed()) return;
-    win.setBounds(screen.getPrimaryDisplay().workArea);
+    area = screen.getPrimaryDisplay().workArea;
+    win.setBounds(area);
   };
   screen.on("display-metrics-changed", refit);
   screen.on("display-added", refit);
@@ -71,13 +84,112 @@ function createTray() {
     .resize({ height: 18, quality: "best" });
   tray = new Tray(icon);
   tray.setToolTip("Sprig");
+  refreshTray();
+}
+
+function refreshTray() {
+  if (!tray) return;
+  const status = focus
+    ? `Focus timer: ${focus.minutes} min`
+    : seen.app
+      ? `Sprig sees you working in ${seen.app}`
+      : "Sprig is wandering";
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Sprig is wandering", enabled: false },
+      { label: status, enabled: false },
+      { type: "separator" },
+      { label: "Ask for a photo now", click: () => win && win.webContents.send("sprig:ask-photo") },
+      focus
+        ? { label: "Stop the focus timer", click: () => stopFocus() }
+        : { label: "Start a focus timer now", click: () => win && win.webContents.send("sprig:ask-timer") },
       { type: "separator" },
       { label: "Put Sprig to bed", click: () => app.quit() },
     ]),
   );
+}
+
+// The focus timer runs here, so it keeps time whatever Sprig is doing. The
+// minutes left show next to his icon in the menu bar.
+function startFocus(minutes) {
+  stopFocus();
+  focus = { minutes, endsAt: Date.now() + minutes * 60 * 1000, tick: null };
+  const show = () => {
+    const left = Math.max(0, Math.ceil((focus.endsAt - Date.now()) / 1000));
+    tray.setTitle(` ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
+    if (left <= 0) {
+      const done = focus.minutes;
+      stopFocus();
+      if (win && !win.isDestroyed()) win.webContents.send("sprig:timer-done", { minutes: done });
+    }
+  };
+  focus.tick = setInterval(show, 1000);
+  show();
+  refreshTray();
+}
+
+function stopFocus() {
+  if (focus) clearInterval(focus.tick);
+  focus = null;
+  if (tray) tray.setTitle("");
+  lastOffer = Date.now();
+  refreshTray();
+}
+
+// Noticing work: every 10 s, ask macOS which app is in front (lsappinfo needs
+// no permissions) and how long since she last touched the keyboard or mouse.
+// After WORK_NOTICE of steady work in one of these apps, Sprig offers a timer.
+const WORK_APPS = [
+  "Code", "Visual Studio Code", "Cursor", "Xcode", "Figma", "Microsoft Word", "Microsoft Excel",
+  "Microsoft PowerPoint", "Pages", "Numbers", "Keynote", "Notion", "Obsidian", "Terminal", "iTerm2",
+  "Warp", "Claude", "Blender", "Rhino 8", "Final Cut Pro", "Logic Pro", "Miro", "Canva",
+];
+const isWorkApp = (name) => WORK_APPS.includes(name) || /^Adobe /.test(name);
+const WORK_NOTICE = (DEMO ? 20 : 10 * 60) * 1000; // ms of steady work before he offers a timer
+const OFFER_GAP = (DEMO ? 60 : 30 * 60) * 1000; // ms between offers, or after a timer ends
+const IDLE_LIMIT = 90; // seconds without input that means she has stepped away
+
+function frontApp() {
+  return new Promise((resolve) => {
+    execFile("lsappinfo", ["front"], (err, asn) => {
+      if (err || !asn.trim()) return resolve(null);
+      execFile("lsappinfo", ["info", "-only", "name", asn.trim()], (err2, out) => {
+        const m = !err2 && /"LSDisplayName"="([^"]*)"/.exec(out);
+        resolve(m ? m[1] : null);
+      });
+    });
+  });
+}
+
+async function watchWork() {
+  const name = await frontApp();
+  const now = Date.now();
+  const working = name && isWorkApp(name) && powerMonitor.getSystemIdleTime() < IDLE_LIMIT;
+  const before = seen.app;
+  if (!working) seen = { app: null, since: 0 };
+  else if (seen.app !== name) seen = { app: name, since: now };
+  if (seen.app !== before) refreshTray();
+  if (process.env.SPRIG_DEBUG === "1") console.log(`[sprig] front app ${name}, working ${Boolean(working)}`);
+
+  if (working && !focus && !card && now - seen.since >= WORK_NOTICE && now - lastOffer >= OFFER_GAP) {
+    lastOffer = now;
+    if (win && !win.isDestroyed()) win.webContents.send("sprig:working", { app: name });
+  }
+}
+
+// SPRIG_DEMO=1: show the camera a few seconds after start, or after the
+// screen is unlocked if it starts locked, so nobody misses it.
+function screenLocked() {
+  return new Promise((resolve) => {
+    execFile("ioreg", ["-n", "Root", "-d1", "-a"], (err, out) => {
+      resolve(!err && /CGSSessionScreenIsLocked<\/key>\s*<true\/>/.test(out));
+    });
+  });
+}
+
+async function startDemo() {
+  const ask = () => setTimeout(() => win && !win.isDestroyed() && win.webContents.send("sprig:ask-photo"), 4000);
+  if (await screenLocked()) powerMonitor.once("unlock-screen", ask);
+  else ask();
 }
 
 // The page says whether the pointer is over Sprig. Over him: catch clicks.
@@ -91,6 +203,117 @@ ipcMain.on("sprig:over-pet", (_event, over) => {
   }
 });
 
+// The camera card. Sprig's page sends where it should be in page px while he
+// drags it in. While carried it can't be moved or focused; once he drops it,
+// it becomes an ordinary little window she can drag, click or close.
+const CARD = { w: 280, h: 330 };
+
+function openCard(kind, data, x, y) {
+  if (card && !card.isDestroyed()) card.destroy();
+  card = new BrowserWindow({
+    x: area.x + Math.round(x),
+    y: area.y + Math.round(y),
+    width: CARD.w,
+    height: CARD.h,
+    transparent: true,
+    frame: false,
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    focusable: false,
+    show: false,
+    backgroundColor: "#00000000",
+    webPreferences: {
+      preload: path.join(__dirname, "preload-card.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  card.setAlwaysOnTop(true, "floating");
+  card.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  card.loadFile(path.join(__dirname, "renderer", "card.html"), {
+    query: { kind: String(kind), data: JSON.stringify(data ?? null) },
+  });
+  card.once("ready-to-show", () => card && !card.isDestroyed() && card.showInactive());
+  const mine = card;
+  card.on("closed", () => {
+    if (card === mine) card = null;
+    if (win && !win.isDestroyed()) win.webContents.send("sprig:card-answer", { answer: "closed" });
+  });
+}
+
+ipcMain.on("sprig:card", (_event, msg) => {
+  if (msg.type === "card-open") return openCard(msg.kind, msg.data, msg.x, msg.y);
+  if (!card || card.isDestroyed()) return;
+  if (msg.type === "card-move") {
+    card.setPosition(area.x + Math.round(msg.x), area.y + Math.round(msg.y), false);
+  } else if (msg.type === "card-drop") {
+    card.setMovable(true);
+    card.setFocusable(true);
+    card.webContents.send("card:ready");
+  } else if (msg.type === "card-close") {
+    card.destroy();
+  }
+});
+
+// The camera is only ever opened by the card's own page, after she clicks.
+const isCard = (wc) => card && !card.isDestroyed() && wc === card.webContents;
+
+ipcMain.handle("card:ask-camera", async (event) => {
+  if (!isCard(event.sender)) return false;
+  if (process.platform !== "darwin") return true;
+  return systemPreferences.askForMediaAccess("camera");
+});
+
+// Photos go to Pictures/Sprig, named by when they were taken.
+ipcMain.handle("card:save-photo", async (event, dataUrl) => {
+  if (!isCard(event.sender)) return null;
+  const m = /^data:image\/jpeg;base64,(.+)$/.exec(dataUrl);
+  if (!m) return null;
+  const dir = path.join(app.getPath("pictures"), "Sprig");
+  fs.mkdirSync(dir, { recursive: true });
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const name = `Sprig ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} at ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}.jpg`;
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, Buffer.from(m[1], "base64"));
+  return file;
+});
+
+ipcMain.on("card:show-photo", (event, file) => {
+  if (!isCard(event.sender)) return;
+  const dir = path.join(app.getPath("pictures"), "Sprig");
+  if (path.dirname(file) === dir) shell.showItemInFolder(file);
+});
+
+ipcMain.on("card:start-timer", (event, minutes) => {
+  if (!isCard(event.sender)) return;
+  if (Number.isFinite(minutes) && minutes >= 1 && minutes <= 120) startFocus(minutes);
+});
+
+// Her answer goes to Sprig's page with where the card is now, so he can walk
+// over and take it away. A started timer card is locked while he does.
+ipcMain.on("card:answer", (event, kind) => {
+  if (!isCard(event.sender)) return;
+  const answer = ["photo", "start"].includes(kind) ? kind : "dismiss";
+  if (answer === "start") {
+    card.setMovable(false);
+    card.setFocusable(false);
+  }
+  const b = card.getBounds();
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("sprig:card-answer", { answer, rect: { x: b.x - area.x, y: b.y - area.y } });
+  }
+});
+
+ipcMain.on("card:close", (event) => {
+  if (isCard(event.sender)) card.close();
+});
+
 // With SPRIG_DEBUG=1, the page reports what it is doing to the terminal.
 ipcMain.on("sprig:log", (_event, msg) => {
   if (process.env.SPRIG_DEBUG === "1") console.log(`[sprig] ${msg}`);
@@ -100,8 +323,16 @@ ipcMain.on("sprig:log", (_event, msg) => {
 if (process.platform === "darwin") app.dock.hide();
 
 app.whenReady().then(() => {
+  // Only the camera card may use the camera, and nothing may use anything else.
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const video = permission === "media" && (details.mediaTypes || []).every((t) => t === "video");
+    callback(video && isCard(wc));
+  });
+  session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === "media" && isCard(wc));
   createWindow();
   createTray();
+  setInterval(watchWork, 10 * 1000);
+  if (DEMO) startDemo();
   if (process.platform === "darwin") app.dock.hide();
 });
 

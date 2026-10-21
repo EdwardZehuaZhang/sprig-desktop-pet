@@ -1,0 +1,21 @@
+// Bridge for the cards Sprig carries (camera, focus timer, time's up). A card
+// can ask for the camera, save a photo, start the focus timer, and give its
+// answer. Nothing else.
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+const query = new URLSearchParams(globalThis.location?.search ?? "");
+
+contextBridge.exposeInMainWorld("card", {
+  kind: query.get("kind") || "camera",
+  data: JSON.parse(query.get("data") || "null"),
+  demo: process.env.SPRIG_DEMO === "1",
+  // Called once Sprig lets go of the card, so its buttons only work then.
+  onReady: (fn) => ipcRenderer.on("card:ready", () => fn()),
+  askCamera: () => ipcRenderer.invoke("card:ask-camera"),
+  savePhoto: (dataUrl) => ipcRenderer.invoke("card:save-photo", String(dataUrl)),
+  showPhoto: (file) => ipcRenderer.send("card:show-photo", String(file)),
+  startTimer: (minutes) => ipcRenderer.send("card:start-timer", Number(minutes)),
+  answer: (kind) => ipcRenderer.send("card:answer", String(kind)),
+  close: () => ipcRenderer.send("card:close"),
+});

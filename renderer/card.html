@@ -1,0 +1,129 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'" />
+    <title>Sprig</title>
+    <style>
+      /* Sprig's palette: Sprig Mint, Milk Mint, Deep Mint, Bead. */
+      :root {
+        --mint: #96d0b3;
+        --milk: #c8f2da;
+        --deep: #4e9671;
+        --bead: #0f0c0b;
+        --paper: #f6fbf8;
+        --muted: #5b6964;
+      }
+      html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+      body {
+        font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+        color: var(--bead);
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      /* The window is transparent; the card sits inside it with room for its shadow. */
+      .card {
+        position: absolute;
+        inset: 8px;
+        background: var(--paper);
+        border: 2px solid var(--mint);
+        border-radius: 22px;
+        box-shadow: 0 6px 18px rgba(20, 50, 35, 0.22);
+        display: flex;
+        flex-direction: column;
+        padding: 10px 12px 12px;
+        gap: 10px;
+        box-sizing: border-box;
+      }
+      .top { display: flex; align-items: center; justify-content: space-between; height: 18px; -webkit-app-region: drag; }
+      .top b { font-size: 12px; letter-spacing: 0.02em; color: var(--deep); }
+      .x {
+        -webkit-app-region: no-drag;
+        border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1;
+        width: 22px; height: 22px; border-radius: 11px; cursor: pointer; padding: 0;
+      }
+      .x:hover { background: var(--milk); }
+      .finder {
+        position: relative;
+        flex: 1;
+        border-radius: 14px;
+        background: var(--milk);
+        overflow: hidden;
+        display: grid;
+        place-items: center;
+      }
+      .finder video, .finder img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+      .finder video { transform: scaleX(-1); }
+      .lens { width: 74px; height: 74px; }
+      .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity 0.35s ease-out; }
+      .flash.on { opacity: 1; transition: none; }
+      .msg { margin: 0; font-size: 14px; text-align: center; min-height: 38px; display: grid; place-items: center; }
+      .msg small { display: block; color: var(--muted); font-size: 12px; }
+      .row { display: flex; gap: 8px; }
+      button.b {
+        flex: 1; height: 34px; border-radius: 17px; font: inherit; font-weight: 600; cursor: pointer;
+        border: 2px solid var(--mint); background: var(--paper); color: var(--bead);
+      }
+      button.b.go { background: var(--mint); }
+      button.b:hover { filter: brightness(0.97); }
+      button.b:disabled { opacity: 0.45; cursor: default; }
+      .shutter {
+        position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+        width: 48px; height: 48px; border-radius: 50%; cursor: pointer;
+        border: 4px solid #fff; background: rgba(255, 255, 255, 0.35);
+        box-shadow: 0 1px 6px rgba(0, 0, 0, 0.3);
+      }
+      .shutter:hover { background: rgba(255, 255, 255, 0.6); }
+      .dial { width: 120px; height: 120px; }
+      .dial text { font: 700 30px -apple-system, BlinkMacSystemFont, sans-serif; fill: var(--bead); }
+      .dial .unit { font-size: 12px; font-weight: 600; fill: var(--muted); }
+      .pick { display: flex; gap: 6px; justify-content: center; }
+      .pick button { flex: 1; }
+      .pick button {
+        min-width: 44px; height: 28px; border-radius: 14px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+        white-space: nowrap; flex: 1;
+        border: 2px solid var(--mint); background: var(--paper); color: var(--bead); padding: 0 8px;
+      }
+      .pick button[aria-pressed="true"] { background: var(--deep); border-color: var(--deep); color: #fff; }
+      .pick button:disabled { opacity: 0.45; cursor: default; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="top"><b id="title">Sprig's camera</b><button class="x" id="close" title="Close">&times;</button></div>
+      <div class="finder" id="finder">
+        <svg class="lens" id="lens" viewBox="0 0 74 74" aria-hidden="true">
+          <rect x="5" y="17" width="64" height="46" rx="12" fill="#96d0b3" />
+          <rect x="22" y="10" width="22" height="10" rx="4" fill="#96d0b3" />
+          <circle cx="37" cy="40" r="15" fill="#f6fbf8" />
+          <circle cx="37" cy="40" r="9" fill="#0f0c0b" />
+          <circle cx="40" cy="37" r="2.5" fill="#f6fbf8" />
+          <circle cx="58" cy="27" r="3" fill="#f6fbf8" />
+        </svg>
+        <svg class="dial" id="dial" viewBox="0 0 120 120" aria-hidden="true" hidden>
+          <circle cx="60" cy="62" r="50" fill="#f6fbf8" stroke="#96d0b3" stroke-width="8" />
+          <path id="arc" fill="none" stroke="#4e9671" stroke-width="8" stroke-linecap="round" />
+          <rect x="52" y="2" width="16" height="8" rx="3" fill="#96d0b3" />
+          <text id="dialNum" x="60" y="66" text-anchor="middle">45</text>
+          <text class="unit" id="dialUnit" x="60" y="84" text-anchor="middle">minutes</text>
+        </svg>
+        <video id="video" autoplay playsinline muted hidden></video>
+        <img id="still" alt="The photo you just took" hidden />
+        <button class="shutter" id="shutter" title="Take the photo" hidden></button>
+        <div class="flash" id="flash"></div>
+      </div>
+      <p class="msg" id="msg">Look what I found!<br /><small>Take a photo with me?</small></p>
+      <div class="pick" id="pick" hidden></div>
+      <div class="row" id="ask">
+        <button class="b" id="later" disabled>Not now</button>
+        <button class="b go" id="open" disabled>Open camera</button>
+      </div>
+      <div class="row" id="after" hidden>
+        <button class="b" id="show">Show in Finder</button>
+        <button class="b go" id="done">Done</button>
+      </div>
+    </div>
+    <script src="card.js"></script>
+  </body>
+</html>
