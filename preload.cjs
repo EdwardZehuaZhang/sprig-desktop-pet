@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld("sprigHost", {
   onSound: (fn) => ipcRenderer.on("sprig:sound", (_e, on) => fn(on)),
   // His 3D model, read from disk by the main process (pages can't fetch file:// URLs).
   loadModel: () => ipcRenderer.invoke("sprig:model"),
+  // Who it is: { id, name, theme }, for footprint and shadow colours.
+  character: () => ipcRenderer.invoke("sprig:character"),
   card: CARD,
   debug: process.env.SPRIG_DEBUG === "1",
   demo: process.env.SPRIG_DEMO === "1",

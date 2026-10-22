@@ -24,10 +24,14 @@ const host = window.sprigHost ?? {
   onFriendPhoto() {},
   onSound() {},
   loadModel: () => Promise.reject(new Error("no host")),
+  character: () => Promise.reject(new Error("no host")),
   card: { w: 280, h: 330 },
   debug: false,
   demo: false,
 };
+
+// Footprint and shadow colours; the main process sends the character's own.
+const colours = { print: "rgba(78, 150, 113, 0.5)", shadow: "rgba(20, 40, 30, 0.16)" };
 
 // His size on screen, from the model: about 1.2 units wide and 1.15 tall.
 const BODY_W = 1.2 * PX_PER_UNIT;
@@ -181,7 +185,7 @@ function drawGround() {
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   ctx.clearRect(0, 0, view.w, view.h);
 
-  ctx.fillStyle = "rgba(78, 150, 113, 0.5)"; // Deep Mint, a little darker so it reads on white
+  ctx.fillStyle = colours.print; // the character's deep colour, a little see-through so it reads on white
   for (const p of trail.prints) {
     const r = 2.6 * printSize(p, clock);
     if (r <= 0) continue;
@@ -190,7 +194,7 @@ function drawGround() {
     ctx.fill();
   }
 
-  ctx.fillStyle = "rgba(20, 40, 30, 0.16)";
+  ctx.fillStyle = colours.shadow;
   ctx.beginPath();
   ctx.ellipse(pet.pos.x, pet.pos.y - 1, BODY_W * 0.36, BODY_W * 0.09, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -279,7 +283,10 @@ function frame(now) {
 }
 
 host
-  .loadModel()
+  .character()
+  .then((c) => Object.assign(colours, c.theme))
+  .catch(() => {})
+  .then(() => host.loadModel())
   .then((data) => createModel(modelCanvas, data))
   .then((m) => {
     model = m;

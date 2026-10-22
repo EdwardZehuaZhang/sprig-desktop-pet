@@ -9,6 +9,8 @@ const query = new URLSearchParams(globalThis.location?.search ?? "");
 contextBridge.exposeInMainWorld("card", {
   kind: query.get("kind") || "camera",
   data: JSON.parse(query.get("data") || "null"),
+  // The character's name and card colours.
+  theme: JSON.parse(query.get("theme") || "null"),
   demo: process.env.SPRIG_DEMO === "1",
   // Called once Sprig lets go of the card, so its buttons only work then.
   onReady: (fn) => ipcRenderer.on("card:ready", () => fn()),

@@ -13,6 +13,14 @@ const $ = (id) => document.getElementById(id);
 const host = window.card;
 const data = host.data || {};
 
+// The character's own colours and name (Sprig's mint stays as the default).
+const theme = host.theme;
+if (theme) {
+  const vars = { mint: theme.line, milk: theme.soft, deep: theme.deep, bead: theme.ink, paper: theme.paper, muted: theme.muted, shadow: theme.shadow };
+  for (const [k, v] of Object.entries(vars)) if (v) document.documentElement.style.setProperty(`--${k}`, v);
+  $("title").textContent = `${theme.name}'s camera`;
+}
+
 function say(main, small) {
   $("msg").innerHTML = "";
   $("msg").append(main);

@@ -1,7 +1,7 @@
-// Sprig drawn from his 3D model (assets/sprig.glb, the v26 model) with three
-// clips made in Blender: SprigWalk (two steps a second, on the spot),
-// SprigPull (walking backwards, leaning back, both arms out to hold a card)
-// and SprigPush (leaning in, arms out). Each clip moves his body on the spot,
+// The character drawn from its 3D model (assets/sprig.glb, the v26 model, or
+// assets/deepseek.glb) with three clips made in Blender: Walk (two steps a
+// second, on the spot), Pull (walking backwards, leaning back, both arms out to
+// hold a card) and Push (leaning in, arms out). Sprig's are named SprigWalk etc. Each clip moves his body on the spot,
 // so the page moves him across the screen and plays the clip at the rate his
 // feet would cover that ground.
 //

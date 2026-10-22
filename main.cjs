@@ -25,6 +25,49 @@ let seen = { app: null, since: 0 }; // the work app she has been in, and since w
 let lastOffer = 0; // when Sprig last offered a focus timer (ms)
 let soundOn = true; // his footsteps and chirps
 
+// Who lives on the desktop. Each one is a GLB in assets/ rigged the same way
+// (bones hips, leg_L, leg_R; clips Walk, Pull, Push, a loop a second each) with
+// its own tray icon and card colours. DeepSeek-chan is built from 懒人工坊's
+// MakerWorld figure (see deepseek-chan/README.md); her files stay out of git.
+const CHARACTERS = {
+  sprig: {
+    name: "Sprig",
+    file: "sprig.glb",
+    icon: "frames/sprig-s.png",
+    theme: { line: "#96d0b3", soft: "#c8f2da", deep: "#4e9671", ink: "#0f0c0b", paper: "#f6fbf8", muted: "#5b6964", print: "rgba(78, 150, 113, 0.5)", shadow: "rgba(20, 40, 30, 0.16)" },
+  },
+  deepseek: {
+    name: "DeepSeek-chan",
+    file: "deepseek.glb",
+    icon: "frames/deepseek-s.png",
+    theme: { line: "#46a8f9", soft: "#dcedff", deep: "#001489", ink: "#0b1236", paper: "#f7fbff", muted: "#56637a", print: "rgba(0, 20, 137, 0.42)", shadow: "rgba(10, 20, 60, 0.16)" },
+  },
+};
+const hasFile = (id) => fs.existsSync(path.join(__dirname, "assets", CHARACTERS[id].file));
+const choiceFile = () => path.join(app.getPath("userData"), "character.json");
+// SPRIG_CHARACTER wins, then the last pick from the tray, then DeepSeek-chan if her model is here.
+function pickCharacter() {
+  const want = process.env.SPRIG_CHARACTER;
+  if (want && CHARACTERS[want] && hasFile(want)) return want;
+  try {
+    const saved = JSON.parse(fs.readFileSync(choiceFile(), "utf8")).id;
+    if (CHARACTERS[saved] && hasFile(saved)) return saved;
+  } catch {}
+  return hasFile("deepseek") ? "deepseek" : "sprig";
+}
+let who = "sprig"; // set once the app is ready
+const pet = () => CHARACTERS[who];
+
+function switchCharacter(id) {
+  if (id === who || !hasFile(id)) return;
+  who = id;
+  try { fs.writeFileSync(choiceFile(), JSON.stringify({ id })); } catch {}
+  if (card && !card.isDestroyed()) card.close();
+  if (tray) tray.setImage(trayIcon());
+  refreshTray();
+  if (win && !win.isDestroyed()) win.reload();
+}
+
 // Photos between friends. Everyone's Sprig shares one folder (by default a
 // "Sprig Friends" folder in iCloud Drive, shared with friends from Finder).
 // Each person's photos go in a subfolder with their name; each Sprig watches
@@ -91,12 +134,15 @@ function createWindow() {
   screen.on("display-removed", refit);
 }
 
+// The character's front view, shrunk to menu bar size.
+function trayIcon() {
+  const file = path.join(__dirname, "assets", pet().icon);
+  const fallback = path.join(__dirname, "assets", CHARACTERS.sprig.icon);
+  return nativeImage.createFromPath(fs.existsSync(file) ? file : fallback).resize({ height: 18, quality: "best" });
+}
+
 function createTray() {
-  // Sprig's front drawing, shrunk to menu bar size.
-  const icon = nativeImage
-    .createFromPath(path.join(__dirname, "assets", "frames", "sprig-s.png"))
-    .resize({ height: 18, quality: "best" });
-  tray = new Tray(icon);
+  tray = new Tray(trayIcon());
   tray.setToolTip("Sprig");
   refreshTray();
 }
@@ -106,8 +152,8 @@ function refreshTray() {
   const status = focus
     ? `Focus timer: ${focus.minutes} min`
     : seen.app
-      ? `Sprig sees you working in ${seen.app}`
-      : "Sprig is wandering";
+      ? `${pet().name} sees you working in ${seen.app}`
+      : `${pet().name} is wandering`;
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: status, enabled: false },
@@ -125,8 +171,18 @@ function refreshTray() {
           if (win && !win.isDestroyed()) win.webContents.send("sprig:sound", soundOn);
         },
       },
+      {
+        label: "Character",
+        submenu: Object.entries(CHARACTERS).map(([id, c]) => ({
+          label: c.name,
+          type: "radio",
+          checked: id === who,
+          enabled: hasFile(id),
+          click: () => switchCharacter(id),
+        })),
+      },
       { type: "separator" },
-      { label: "Put Sprig to bed", click: () => app.quit() },
+      { label: `Put ${pet().name} to bed`, click: () => app.quit() },
     ]),
   );
 }
@@ -259,7 +315,7 @@ function openCard(kind, data, x, y) {
   card.setAlwaysOnTop(true, "floating");
   card.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   card.loadFile(path.join(__dirname, "renderer", "card.html"), {
-    query: { kind: String(kind), data: JSON.stringify(data ?? null) },
+    query: { kind: String(kind), data: JSON.stringify(data ?? null), theme: JSON.stringify({ name: pet().name, ...pet().theme }) },
   });
   card.once("ready-to-show", () => card && !card.isDestroyed() && card.showInactive());
   const mine = card;
@@ -397,11 +453,12 @@ ipcMain.on("card:close", (event) => {
   if (isCard(event.sender)) card.close();
 });
 
-// Sprig's 3D model for his page.
+// The character's 3D model for the page, and who it is (name and colours).
 ipcMain.handle("sprig:model", () => {
-  const buf = fs.readFileSync(path.join(__dirname, "assets", "sprig.glb"));
+  const buf = fs.readFileSync(path.join(__dirname, "assets", pet().file));
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 });
+ipcMain.handle("sprig:character", () => ({ id: who, name: pet().name, theme: pet().theme }));
 
 // With SPRIG_DEBUG=1, the page reports what it is doing to the terminal.
 ipcMain.on("sprig:log", (_event, msg) => {
@@ -418,6 +475,7 @@ app.whenReady().then(() => {
     callback(video && isCard(wc));
   });
   session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === "media" && isCard(wc));
+  who = pickCharacter();
   createWindow();
   createTray();
   setInterval(watchWork, 10 * 1000);
