@@ -40,7 +40,7 @@ function run(task, pet, opts, answerAt) {
 
 for (const startX of [300, 1200]) {
   test(`fetch brings a card fully onto the screen (starting at x ${startX})`, () => {
-    const { fetch } = makeCardTasks(CARD, 25);
+    const { fetch } = makeCardTasks(CARD, 25, 100);
     const pet = createPet(startX, 600);
     const { events } = run(fetch, pet, { kind: "timer" }, "start");
     const types = events.map((e) => e.type);
@@ -60,7 +60,7 @@ for (const startX of [300, 1200]) {
 
 for (const cardX of [200, 950]) {
   test(`stow pushes a card off the nearest edge (card at x ${cardX})`, () => {
-    const { stow } = makeCardTasks(CARD, 25);
+    const { stow } = makeCardTasks(CARD, 25, 100);
     const pet = createPet(700, 600);
     const { events } = run(stow, pet, { rect: { x: cardX, y: 300 } });
     assert.equal(events.at(-1).type, "card-close");

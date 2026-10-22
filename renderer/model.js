@@ -12,8 +12,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 // Screen px per model unit. The turnaround drawings are 238.5 px per unit at
-// full size, and the page shows them at 0.36 of that.
-export const PX_PER_UNIT = 238.5 * 0.36;
+// full size; he is shown at 0.36 of that, then 0.8 again so he isn't too big.
+export const PX_PER_UNIT = 238.5 * 0.36 * 0.8;
 const TILT = (15 * Math.PI) / 180; // camera looks down by this much
 // Ground each walk loop covers: two steps of 0.143 units each.
 const LOOP_UNITS = 0.286;
@@ -22,6 +22,8 @@ export const PX_PER_LOOP = LOOP_UNITS * PX_PER_UNIT;
 const FOOT_UP = 0.02;
 const FOOT_DOWN = 0.006;
 const BLEND_RATE = 8; // per second, how fast one clip fades into another
+const MAX_LOOPS = 4; // walk loops per second at most (8 steps a second)
+const LEAN_MAX = 0.24; // radians of forward lean at a full run
 
 // `data` is the GLB file's bytes (an ArrayBuffer).
 export async function createModel(canvas, data) {
@@ -71,6 +73,7 @@ export async function createModel(canvas, data) {
   // Each leg bone's resting height, so we can tell how far the foot is lifted.
   place.updateMatrixWorld(true);
   rootInv.copy(root.matrixWorld).invert();
+  const hips = root.getObjectByName("hips");
   const feet = ["leg_L", "leg_R"].map((name) => {
     const bone = root.getObjectByName(name);
     bone.getWorldPosition(tmp).applyMatrix4(rootInv);
@@ -98,7 +101,8 @@ export async function createModel(canvas, data) {
   // Move him to `pos` (page px, his feet), facing `facing` (screen degrees:
   // 0 right, 90 toward the viewer), playing `clip` for a body moving at `speed`
   // px per second. Returns the screen spots where a foot came down this frame.
-  function update(dt, { pos, facing, clip, speed }) {
+  // `lean` (0 to 1) tips him forward, for running.
+  function update(dt, { pos, facing, clip, speed, lean = 0 }) {
     place.position.set(pos.x, -pos.y, 0);
     // The model faces +Z (toward the camera) at yaw 0; facing 0 means nose to screen right.
     yaw.rotation.y = ((90 - facing) * Math.PI) / 180;
@@ -109,9 +113,12 @@ export async function createModel(canvas, data) {
       const want = name === clip ? (clip === "walk" ? moving : 1) : 0;
       c.weight += (want - c.weight) * Math.min(1, BLEND_RATE * dt);
       c.action.setEffectiveWeight(c.weight);
-      c.action.setEffectiveTimeScale(speed / PX_PER_LOOP);
+      // At a run his little legs can't keep up step for step; cap the cadence.
+      c.action.setEffectiveTimeScale(Math.min(speed / PX_PER_LOOP, MAX_LOOPS));
     }
     mixer.update(dt);
+    // Lean forward from the hips, on top of whatever the clip is doing.
+    if (lean > 0.001) hips.rotateX(lean * LEAN_MAX);
     place.updateMatrixWorld(true);
 
     // Footprints: a foot that was lifted and is now down again has just landed.

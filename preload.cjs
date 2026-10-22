@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("sprigHost", {
   onWorking: (fn) => ipcRenderer.on("sprig:working", (_e, msg) => fn(msg)),
   // Her focus timer ran out: { minutes }.
   onTimerDone: (fn) => ipcRenderer.on("sprig:timer-done", (_e, msg) => fn(msg)),
+  // The tray's Sounds switch: true or false.
+  onSound: (fn) => ipcRenderer.on("sprig:sound", (_e, on) => fn(on)),
   // His 3D model, read from disk by the main process (pages can't fetch file:// URLs).
   loadModel: () => ipcRenderer.invoke("sprig:model"),
   card: CARD,

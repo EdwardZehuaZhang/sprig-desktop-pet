@@ -8,7 +8,9 @@ import { dirForFacing } from "../src/directions.js";
 import { wander } from "../src/wander.js";
 import { createTrail, addPrint, pruneTrail, printSize } from "../src/footprints.js";
 import { makeCardTasks, nextAskDelay } from "../src/cards.js";
+import { makeAntics, makeDeck } from "../src/antics.js";
 import { createModel, PX_PER_UNIT } from "./model.js";
+import { createSounds } from "./sounds.js";
 
 const host = window.sprigHost ?? {
   setOverPet() {},
@@ -19,6 +21,8 @@ const host = window.sprigHost ?? {
   onAskTimer() {},
   onWorking() {},
   onTimerDone() {},
+  onSound() {},
+  loadModel: () => Promise.reject(new Error("no host")),
   card: { w: 280, h: 330 },
   debug: false,
   demo: false,
@@ -58,12 +62,25 @@ let pet;
 let task = wander;
 let taskState;
 let clock = 0; // seconds of simulation since start
+let lean = 0; // 0 standing tall, 1 leaning forward at a run
+let pointer = null; // last known pointer position, or null when it left
 const trail = createTrail();
 
 // Cards (the camera, the focus timer) are their own windows, drawn by the
 // main process. The tasks only need their size, and how far from his centre
 // the card's near edge sits so his hands reach it.
-const cards = makeCardTasks(host.card, BODY_W * 0.22);
+const cards = makeCardTasks(host.card, BODY_W * 0.22, BODY_W);
+// What he does between stretches of wandering, dealt from a shuffled deck
+// like the goose's. The first one is always zoomies, so the fun one comes early.
+const antics = makeAntics(BODY_W);
+const deck = makeDeck([antics.zoomies, antics.zoomies, antics.visit, antics.visit, antics.look]);
+let firstAntic = true;
+
+// Little sounds: a soft pat on every footfall and a chirp whenever he starts
+// something new, like the goose's pats and honks. The tray menu turns them off.
+const sounds = createSounds();
+host.onSound((on) => sounds.setOn(on));
+
 // Seconds until he next fetches the camera. (With SPRIG_DEMO=1 the main
 // process asks for the first one a few seconds after the screen is unlocked.)
 let askIn = nextAskDelay();
@@ -74,6 +91,7 @@ const queue = [];
 function setTask(next, opts) {
   task = next;
   taskState = task.start(pet, bounds, view, opts);
+  if (task !== wander) sounds.chirp();
   if (host.debug) host.log(`task ${task.id}${opts?.kind ? " " + opts.kind : ""}`);
 }
 
@@ -83,7 +101,19 @@ function want(next, opts) {
   else queue.push([next, opts]);
 }
 
-const busyWithCard = () => task !== wander || queue.length > 0;
+// The next antic from the deck. Visiting the pointer needs to know where it
+// is; if it has never been seen, deal again.
+function nextAntic() {
+  let next = firstAntic ? antics.zoomies : deck.next();
+  firstAntic = false;
+  if (next === antics.visit && !pointer) next = deck.next();
+  if (next === antics.visit && !pointer) next = antics.look;
+  return [next, next === antics.visit ? { pointer } : undefined];
+}
+
+// Busy with a card, or one is already waiting its turn.
+const isCard = (t) => t === cards.fetch || t === cards.stow;
+const busyWithCard = () => isCard(task) || queue.some(([t]) => isCard(t));
 
 function startPet() {
   fitCanvas();
@@ -99,11 +129,11 @@ host.onCardAnswer(({ answer, rect }) => {
   if (answer === "start" && rect) queue.unshift([cards.stow, { rect }]);
 });
 // Tray menu: "Ask for a photo now" and "Start a focus timer now".
-host.onAskPhoto(() => !busyWithCard() && setTask(cards.fetch, { kind: "camera" }));
-host.onAskTimer(() => !busyWithCard() && setTask(cards.fetch, { kind: "timer", data: { app: null } }));
+host.onAskPhoto(() => !busyWithCard() && want(cards.fetch, { kind: "camera" }));
+host.onAskTimer(() => !busyWithCard() && want(cards.fetch, { kind: "timer", data: { app: null } }));
 // The main process noticed she has been working for a while in one app.
 host.onWorking(({ app }) => {
-  if (!busyWithCard()) setTask(cards.fetch, { kind: "timer", data: { app } });
+  if (!busyWithCard()) want(cards.fetch, { kind: "timer", data: { app } });
 });
 // Her focus timer ran out: bring the "time's up" card back in.
 host.onTimerDone(({ minutes }) => want(cards.fetch, { kind: "timer-done", data: { minutes } }));
@@ -117,8 +147,10 @@ function tick(dt) {
   }
   if (result === "done") {
     const wasCamera = task === cards.fetch && taskState.kind === "camera";
-    const [next, opts] = queue.shift() ?? [wander];
-    setTask(next, opts);
+    const after = taskState.after;
+    if (queue.length) setTask(...queue.shift());
+    else if (task === wander) setTask(...nextAntic());
+    else setTask(wander, after);
     if (wasCamera) askIn = nextAskDelay();
   } else if (task === wander) {
     askIn -= dt;
@@ -128,9 +160,14 @@ function tick(dt) {
     }
   }
   stepSteering(pet, dt);
+  // His forward lean eases in while he runs, about half a second to settle.
+  lean += ((pet.running ? 1 : 0) - lean) * 0.075;
   pruneTrail(trail, clock);
-  // Never let him wander off the glass, even if the screen shrinks under him.
-  pet.pos.x = clamp(pet.pos.x, bounds.left, bounds.right);
+  // Keep him on the glass, give or take one body width past the side edges:
+  // fetching and stowing cards takes him out there, and wandering walks him
+  // back in rather than snapping him.
+  const reach = bounds.left + BODY_W;
+  pet.pos.x = clamp(pet.pos.x, bounds.left - reach, bounds.right + reach);
   pet.pos.y = clamp(pet.pos.y, bounds.top, bounds.bottom);
 }
 
@@ -161,8 +198,7 @@ function drawGround() {
   }
 }
 
-// Pointer tracking and click-through.
-let pointer = null; // last known pointer position, or null when it left
+// Pointer tracking and click-through (pointer is declared up top).
 let overPet = false;
 
 function pointerOnSprig() {
@@ -214,8 +250,13 @@ function frame(now) {
     facing: pet.facing,
     clip: pet.anim,
     speed: Math.hypot(pet.vel.x, pet.vel.y),
+    lean,
   });
-  for (const p of landed) addPrint(trail, p.x, p.y, clock);
+  for (const p of landed) {
+    addPrint(trail, p.x, p.y, clock);
+    // Out of sight past the edge, his feet make no sound.
+    if (p.x > 0 && p.x < view.w) sounds.pat();
+  }
   drawGround();
   model.render();
   updateHover();

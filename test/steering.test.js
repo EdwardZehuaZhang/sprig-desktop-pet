@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPet, stepSteering, WALK_SPEED, STEP } from "../src/steering.js";
 import { dirForFacing } from "../src/directions.js";
-import { wander, ARRIVE_RADIUS } from "../src/wander.js";
+import { wander, resetWander, ARRIVE_RADIUS } from "../src/wander.js";
 
 test("walks to a target and stops without passing it", () => {
   for (let trial = 0; trial < 500; trial++) {
@@ -88,20 +88,29 @@ test("facing turns gradually, not in one jump", () => {
   assert.ok(Math.abs(pet.facing - 180) > 90, "turned around in a single step");
 });
 
-test("wander alternates 2 to 6 s walks with 2 to 6 s pauses and stays on screen", () => {
+test("wander walks straight at full speed, stops dead, pauses 1 to 8 s, stays on screen and ends", () => {
+  resetWander();
   const bounds = { left: 70, right: 1400, top: 120, bottom: 900 };
   const pet = createPet(700, 500);
-  const s = wander.start(pet);
+  const s = wander.start(pet, bounds);
+  assert.equal(s.left, 20, "the first wander lasts 20 s");
+  s.left = 60 * 10; // run it for ten minutes
   let phase = s.phase;
   let since = 0;
   const pauses = [];
-  const walks = [];
+  let fullSpeedSteps = 0;
+  let walkSteps = 0;
   for (let i = 0; i < 60 * 60 * 10; i++) {
-    wander.run(pet, s, STEP, bounds);
+    const r = wander.run(pet, s, STEP, bounds);
+    if (r === "done") break;
     stepSteering(pet);
     since += STEP;
+    if (s.phase === "walk") {
+      walkSteps++;
+      if (Math.hypot(pet.vel.x, pet.vel.y) > WALK_SPEED * 0.95) fullSpeedSteps++;
+    }
     if (s.phase !== phase) {
-      (phase === "pause" ? pauses : walks).push(since);
+      if (phase === "pause") pauses.push(since);
       phase = s.phase;
       since = 0;
     }
@@ -109,8 +118,13 @@ test("wander alternates 2 to 6 s walks with 2 to 6 s pauses and stays on screen"
     assert.ok(pet.pos.y > bounds.top - 1 && pet.pos.y < bounds.bottom + 1, "left the screen vertically");
   }
   const later = pauses.slice(1); // the first pause is a short settle-in
-  assert.ok(later.length > 20, "hardly ever paused");
-  for (const p of later) assert.ok(p >= 2 - STEP && p <= 6 + STEP, `pause of ${p.toFixed(2)} s`);
-  // A walk leg is 2 to 6 s, plus a moment to brake if time ran out first.
-  for (const w of walks) assert.ok(w <= 6 + 1.5, `walk of ${w.toFixed(2)} s`);
+  assert.ok(later.length > 40, `hardly ever paused (${later.length})`);
+  for (const p of later) assert.ok(p >= 1 - STEP && p <= 8 + STEP, `pause of ${p.toFixed(2)} s`);
+  const short = later.filter((p) => p <= 2 + STEP).length / later.length;
+  assert.ok(short > 0.6, `only ${(short * 100).toFixed(0)}% of pauses were short`);
+  assert.ok(fullSpeedSteps / walkSteps > 0.8, "should walk at full speed nearly all the way");
+
+  // A fresh (not first) wander ends after 25 to 45 s, even mid walk.
+  const s2 = wander.start(pet, bounds);
+  assert.ok(s2.left >= 25 && s2.left <= 45, `wander of ${s2.left} s`);
 });

@@ -22,6 +22,10 @@ let area = null; // the glass's work area, to turn page px into screen px
 let focus = null; // the running focus timer: { minutes, endsAt, tick }
 let seen = { app: null, since: 0 }; // the work app she has been in, and since when (ms)
 let lastOffer = 0; // when Sprig last offered a focus timer (ms)
+let soundOn = true; // his footsteps and chirps
+
+// His sounds start without anyone clicking first (it's a pet, not a web page).
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
 function createWindow() {
   area = screen.getPrimaryDisplay().workArea;
@@ -102,6 +106,15 @@ function refreshTray() {
       focus
         ? { label: "Stop the focus timer", click: () => stopFocus() }
         : { label: "Start a focus timer now", click: () => win && win.webContents.send("sprig:ask-timer") },
+      {
+        label: "Sounds",
+        type: "checkbox",
+        checked: soundOn,
+        click: (item) => {
+          soundOn = item.checked;
+          if (win && !win.isDestroyed()) win.webContents.send("sprig:sound", soundOn);
+        },
+      },
       { type: "separator" },
       { label: "Put Sprig to bed", click: () => app.quit() },
     ]),
