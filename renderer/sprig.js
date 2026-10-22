@@ -21,6 +21,7 @@ const host = window.sprigHost ?? {
   onAskTimer() {},
   onWorking() {},
   onTimerDone() {},
+  onFriendPhoto() {},
   onSound() {},
   loadModel: () => Promise.reject(new Error("no host")),
   card: { w: 280, h: 330 },
@@ -127,6 +128,8 @@ host.onCardAnswer(({ answer, rect }) => {
   if (task !== cards.fetch || taskState.answer) return;
   taskState.answer = answer;
   if (answer === "start" && rect) queue.unshift([cards.stow, { rect }]);
+  // She wants to answer a friend's photo: off he goes for the camera.
+  if (answer === "reply") queue.unshift([cards.fetch, { kind: "camera", data: { replyTo: taskState.data?.from } }]);
 });
 // Tray menu: "Ask for a photo now" and "Start a focus timer now".
 host.onAskPhoto(() => !busyWithCard() && want(cards.fetch, { kind: "camera" }));
@@ -135,6 +138,8 @@ host.onAskTimer(() => !busyWithCard() && want(cards.fetch, { kind: "timer", data
 host.onWorking(({ app }) => {
   if (!busyWithCard()) want(cards.fetch, { kind: "timer", data: { app } });
 });
+// A friend shared a photo: carry it in.
+host.onFriendPhoto(({ from, id }) => want(cards.fetch, { kind: "friend-photo", data: { from, id } }));
 // Her focus timer ran out: bring the "time's up" card back in.
 host.onTimerDone(({ minutes }) => want(cards.fetch, { kind: "timer-done", data: { minutes } }));
 

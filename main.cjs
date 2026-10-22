@@ -12,6 +12,7 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, screen, ipcMain, session, s
 const path = require("node:path");
 const fs = require("node:fs");
 const { execFile } = require("node:child_process");
+const os = require("node:os");
 
 const DEMO = process.env.SPRIG_DEMO === "1";
 
@@ -23,6 +24,15 @@ let focus = null; // the running focus timer: { minutes, endsAt, tick }
 let seen = { app: null, since: 0 }; // the work app she has been in, and since when (ms)
 let lastOffer = 0; // when Sprig last offered a focus timer (ms)
 let soundOn = true; // his footsteps and chirps
+
+// Photos between friends. Everyone's Sprig shares one folder (by default a
+// "Sprig Friends" folder in iCloud Drive, shared with friends from Finder).
+// Each person's photos go in a subfolder with their name; each Sprig watches
+// the other subfolders and carries new photos in.
+const SHARED = process.env.SPRIG_SHARED_DIR || path.join(os.homedir(), "Library", "Mobile Documents", "com~apple~CloudDocs", "Sprig Friends");
+const ME = process.env.SPRIG_NAME || os.userInfo().username;
+const friendPhotos = new Map(); // id -> { from, file } for photos he has brought in or is about to
+let seenPhotos = null; // Set of "friend/file" already brought in
 
 // His sounds start without anyone clicking first (it's a pet, not a web page).
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
@@ -282,8 +292,9 @@ ipcMain.handle("card:ask-camera", async (event) => {
   return systemPreferences.askForMediaAccess("camera");
 });
 
-// Photos go to Pictures/Sprig, named by when they were taken.
-ipcMain.handle("card:save-photo", async (event, dataUrl) => {
+// Photos go to Pictures/Sprig, named by when they were taken, and to friends
+// through the shared folder.
+ipcMain.handle("card:save-photo", async (event, dataUrl, replyTo) => {
   if (!isCard(event.sender)) return null;
   const m = /^data:image\/jpeg;base64,(.+)$/.exec(dataUrl);
   if (!m) return null;
@@ -293,9 +304,68 @@ ipcMain.handle("card:save-photo", async (event, dataUrl) => {
   const pad = (n) => String(n).padStart(2, "0");
   const name = `Sprig ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} at ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}.jpg`;
   const file = path.join(dir, name);
-  fs.writeFileSync(file, Buffer.from(m[1], "base64"));
-  return file;
+  const bytes = Buffer.from(m[1], "base64");
+  fs.writeFileSync(file, bytes);
+  // Send it to friends: into my folder in the shared one, if that exists.
+  let sent = false;
+  try {
+    if (fs.existsSync(path.dirname(SHARED))) {
+      const mine = path.join(SHARED, ME);
+      fs.mkdirSync(mine, { recursive: true });
+      fs.writeFileSync(path.join(mine, name), bytes);
+      fs.writeFileSync(path.join(mine, name.replace(/\.jpg$/, ".json")), JSON.stringify({ from: ME, replyTo: replyTo || null, at: d.toISOString() }));
+      sent = true;
+    }
+  } catch (err) {
+    if (process.env.SPRIG_DEBUG === "1") console.log(`[sprig] couldn't share photo: ${err.message}`);
+  }
+  return { file, sent };
 });
+
+// A friend's photo for the card that shows it, as a data URL.
+ipcMain.handle("card:get-photo", (event, id) => {
+  if (!isCard(event.sender)) return null;
+  const p = friendPhotos.get(String(id));
+  if (!p) return null;
+  return "data:image/jpeg;base64," + fs.readFileSync(p.file).toString("base64");
+});
+
+// Every 15 s, look for photos friends have shared that he hasn't brought in yet.
+function seenFile() {
+  return path.join(app.getPath("userData"), "seen-photos.json");
+}
+function watchFriends() {
+  let friends = [];
+  try {
+    friends = fs.readdirSync(SHARED, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== ME).map((d) => d.name);
+  } catch {
+    return; // no shared folder yet
+  }
+  const all = [];
+  for (const f of friends) {
+    for (const name of fs.readdirSync(path.join(SHARED, f))) {
+      if (/\.(jpe?g|png)$/i.test(name)) all.push(`${f}/${name}`);
+    }
+  }
+  if (seenPhotos === null) {
+    // First look: everything already there counts as seen, so he doesn't
+    // flood her with old photos.
+    try {
+      seenPhotos = new Set(JSON.parse(fs.readFileSync(seenFile(), "utf8")));
+    } catch {
+      seenPhotos = new Set(all);
+    }
+  }
+  const fresh = all.filter((k) => !seenPhotos.has(k)).sort();
+  if (!fresh.length) return;
+  const key = fresh[0]; // one at a time; the rest come on later checks
+  seenPhotos.add(key);
+  fs.writeFileSync(seenFile(), JSON.stringify([...seenPhotos]));
+  const [from, name] = key.split("/");
+  const id = String(Date.now());
+  friendPhotos.set(id, { from, file: path.join(SHARED, from, name) });
+  if (win && !win.isDestroyed()) win.webContents.send("sprig:friend-photo", { from, id });
+}
 
 ipcMain.on("card:show-photo", (event, file) => {
   if (!isCard(event.sender)) return;
@@ -312,7 +382,7 @@ ipcMain.on("card:start-timer", (event, minutes) => {
 // over and take it away. A started timer card is locked while he does.
 ipcMain.on("card:answer", (event, kind) => {
   if (!isCard(event.sender)) return;
-  const answer = ["photo", "start"].includes(kind) ? kind : "dismiss";
+  const answer = ["photo", "start", "reply"].includes(kind) ? kind : "dismiss";
   if (answer === "start") {
     card.setMovable(false);
     card.setFocusable(false);
@@ -351,6 +421,7 @@ app.whenReady().then(() => {
   createWindow();
   createTray();
   setInterval(watchWork, 10 * 1000);
+  setInterval(watchFriends, 15 * 1000);
   if (DEMO) startDemo();
   if (process.platform === "darwin") app.dock.hide();
 });

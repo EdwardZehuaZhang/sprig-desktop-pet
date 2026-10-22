@@ -1,7 +1,10 @@
 // The cards Sprig drags in. Which one this is comes from the window's query:
-//   camera      asks for a photo. The camera only turns on after she clicks
-//               "Open camera", and turns off as soon as the photo is taken
-//               or the card goes away.
+//   camera        asks for a photo, which is saved and sent to her friends.
+//                 With data.replyTo it's an answer to that friend's photo.
+//                 The camera only turns on after she clicks "Open camera",
+//                 and turns off as soon as the photo is taken or the card goes.
+//   friend-photo  a photo a friend took with their Sprig, with the choice to
+//                 reply with one of her own.
 //   timer       offers a focus timer while she works. Start it and Sprig
 //               takes the card away again.
 //   timer-done  brought back when the timer runs out.
@@ -94,8 +97,35 @@ if (host.kind === "timer") {
   $("show").hidden = true;
   $("done").disabled = true;
   $("after").hidden = false;
+} else if (host.kind === "friend-photo") {
+  friendPhoto();
 } else {
   camera();
+}
+
+// ---- a friend's photo -------------------------------------------------------------
+
+function friendPhoto() {
+  const from = data.from || "A friend";
+  $("title").textContent = `From ${from}`;
+  host.getPhoto(data.id).then((url) => {
+    if (!url) return;
+    $("still").src = url;
+    $("still").hidden = false;
+    $("lens").toggleAttribute("hidden", true);
+  });
+  say(`${from} sent you a photo`, "Reply with one of you?");
+  $("later").textContent = "Later";
+  $("open").textContent = "Reply";
+  $("later").onclick = () => {
+    host.answer("dismiss");
+    host.close();
+  };
+  // Sprig goes off to fetch the camera for her reply.
+  $("open").onclick = () => {
+    host.answer("reply");
+    host.close();
+  };
 }
 
 // ---- camera ------------------------------------------------------------------
@@ -103,6 +133,11 @@ if (host.kind === "timer") {
 function camera() {
   let stream = null;
   let saved = null;
+  const replyTo = data.replyTo || null;
+  if (replyTo) {
+    $("title").textContent = `Reply to ${replyTo}`;
+    say(`Send ${replyTo} one back?`, "Take a photo of you.");
+  }
 
   const stopCamera = () => {
     if (stream) stream.getTracks().forEach((t) => t.stop());
@@ -162,9 +197,12 @@ function camera() {
     $("video").hidden = true;
     $("shutter").hidden = true;
 
-    saved = await host.savePhoto(url);
+    const result = await host.savePhoto(url, replyTo);
+    saved = result?.file || null;
     host.answer("photo");
-    say("Got it!", saved ? "Saved to Pictures, in the Sprig folder." : "I couldn't save it, sorry.");
+    if (!saved) say("I couldn't save it, sorry.");
+    else if (result.sent) say(replyTo ? `Sent to ${replyTo}!` : "Sent to your friends!", "A copy is in Pictures, in the Sprig folder.");
+    else say("Got it!", "Saved to Pictures, in the Sprig folder.");
     $("show").disabled = !saved;
     $("after").hidden = false;
   };

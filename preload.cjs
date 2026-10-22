@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("sprigHost", {
   onAskTimer: (fn) => ipcRenderer.on("sprig:ask-timer", () => fn()),
   // She has been working in one app for a while: { app }.
   onWorking: (fn) => ipcRenderer.on("sprig:working", (_e, msg) => fn(msg)),
+  // A friend shared a photo: { from, id }.
+  onFriendPhoto: (fn) => ipcRenderer.on("sprig:friend-photo", (_e, msg) => fn(msg)),
   // Her focus timer ran out: { minutes }.
   onTimerDone: (fn) => ipcRenderer.on("sprig:timer-done", (_e, msg) => fn(msg)),
   // The tray's Sounds switch: true or false.
