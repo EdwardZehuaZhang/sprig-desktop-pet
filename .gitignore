@@ -2,5 +2,5 @@ node_modules/
 .DS_Store
 
 # DeepSeek-chan is built from 懒人工坊's MakerWorld figure; her files stay local (see ../deepseek-chan).
-assets/deepseek.glb
-assets/frames/deepseek-s.png
+assets/deepseek*.glb
+assets/frames/deepseek*-s.png

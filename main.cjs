@@ -38,8 +38,16 @@ const CHARACTERS = {
   },
   deepseek: {
     name: "DeepSeek-chan",
+    label: "DeepSeek-chan, smug (part 6)",
     file: "deepseek.glb",
     icon: "frames/deepseek-s.png",
+    theme: { line: "#46a8f9", soft: "#dcedff", deep: "#001489", ink: "#0b1236", paper: "#f7fbff", muted: "#56637a", print: "rgba(0, 20, 137, 0.42)", shadow: "rgba(10, 20, 60, 0.16)" },
+  },
+  deepseek5: {
+    name: "DeepSeek-chan",
+    label: "DeepSeek-chan, puzzled (part 5)",
+    file: "deepseek-p5.glb",
+    icon: "frames/deepseek-p5-s.png",
     theme: { line: "#46a8f9", soft: "#dcedff", deep: "#001489", ink: "#0b1236", paper: "#f7fbff", muted: "#56637a", print: "rgba(0, 20, 137, 0.42)", shadow: "rgba(10, 20, 60, 0.16)" },
   },
 };
@@ -174,7 +182,7 @@ function refreshTray() {
       {
         label: "Character",
         submenu: Object.entries(CHARACTERS).map(([id, c]) => ({
-          label: c.name,
+          label: c.label || c.name,
           type: "radio",
           checked: id === who,
           enabled: hasFile(id),
