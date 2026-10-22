@@ -31,6 +31,10 @@ export function createPet(x, y) {
     accel: ACCEL,
     facing: 90,
     distanceWalked: 0,
+    // Which clip the model plays ("walk", "pull" or "push"), and an angle to
+    // face regardless of which way he is moving (null: face where he goes).
+    anim: "walk",
+    lookAt: null,
   };
 }
 
@@ -79,7 +83,10 @@ export function stepSteering(pet, dt = STEP) {
   pet.distanceWalked += Math.hypot(mx, my);
 
   const speedNow = Math.hypot(pet.vel.x, pet.vel.y);
-  if (speedNow > FACE_MIN_SPEED) {
+  if (pet.lookAt != null) {
+    // Holding a card: keep facing it, even while walking backwards.
+    pet.facing = turnToward(pet.facing, pet.lookAt, FACE_TURN);
+  } else if (speedNow > FACE_MIN_SPEED) {
     const heading = (Math.atan2(pet.vel.y, pet.vel.x) * 180) / Math.PI;
     pet.facing = turnToward(pet.facing, heading, FACE_TURN);
   }

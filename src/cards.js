@@ -62,8 +62,9 @@ export function makeCardTasks(card, hold) {
         case "fetch":
           if (arrived(pet)) {
             settle(pet);
-            // Face out of the screen, toward what he is reaching for.
-            pet.facing = s.side === "left" ? 180 : 0;
+            // Face out of the screen and reach for what's there.
+            pet.lookAt = s.side === "left" ? 180 : 0;
+            pet.anim = "pull";
             s.phase = "reach";
             s.timer = REACH_TIME;
           }
@@ -73,6 +74,7 @@ export function makeCardTasks(card, hold) {
           s.timer -= dt;
           if (s.timer <= 0) {
             s.events.push({ type: "card-open", kind: s.kind, data: s.data, ...cardAt(pet, s.side) });
+            // He keeps facing the card and walks backwards, pulling it in.
             const dropX = card.w + hold + view.w * PULL_IN;
             pet.speed = CARRY_SPEED;
             pet.target = { x: s.side === "left" ? dropX : view.w - dropX, y: pet.pos.y };
@@ -85,8 +87,8 @@ export function makeCardTasks(card, hold) {
           if (arrived(pet)) {
             settle(pet);
             s.events.push({ type: "card-drop" });
-            // Turn round to look at the card he brought.
-            pet.facing = s.side === "left" ? 180 : 0;
+            // Let go, and stand looking at the card he brought.
+            pet.anim = "walk";
             s.phase = "wait";
             s.timer = WAIT_TIME;
           }
@@ -99,6 +101,8 @@ export function makeCardTasks(card, hold) {
 
         default:
           pet.speed = WALK_SPEED;
+          pet.anim = "walk";
+          pet.lookAt = null;
           return "done";
       }
     },
@@ -125,7 +129,9 @@ export function makeCardTasks(card, hold) {
         case "go":
           if (arrived(pet)) {
             settle(pet);
-            pet.facing = s.side === "left" ? 180 : 0;
+            // Face the edge with the card in front of him, hands on it.
+            pet.lookAt = s.side === "left" ? 180 : 0;
+            pet.anim = "push";
             s.phase = "grab";
             s.timer = 0.35;
           }
@@ -170,6 +176,8 @@ export function makeCardTasks(card, hold) {
 
         default:
           pet.speed = WALK_SPEED;
+          pet.anim = "walk";
+          pet.lookAt = null;
           return "done";
       }
     },

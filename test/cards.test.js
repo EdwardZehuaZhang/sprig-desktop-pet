@@ -1,43 +1,27 @@
 // Checks the footprint trail and the card tasks without opening a window:
-// prints land one per stride and fade on time, a fetched card ends up fully
-// on screen, and a stowed card ends up fully off it.
+// prints cap and fade on time, a fetched card ends up fully on screen while
+// he faces it, and a stowed card ends up fully off it.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPet, stepSteering, STEP } from "../src/steering.js";
-import { createTrail, stepTrail, printSize, STRIDE, PRINT_LIFE, MAX_PRINTS } from "../src/footprints.js";
+import { createTrail, addPrint, pruneTrail, printSize, PRINT_LIFE, MAX_PRINTS } from "../src/footprints.js";
 import { makeCardTasks } from "../src/cards.js";
 
 const view = { w: 1440, h: 860 };
 const bounds = { left: 70, right: 1370, top: 120, bottom: 852 };
 const CARD = { w: 280, h: 330 };
 
-test("one print per stride, alternating feet, gone after their life", () => {
-  const pet = createPet(100, 500);
-  pet.target = { x: 1300, y: 500 };
+test("prints cap at 64, shrink over their last second and expire", () => {
   const trail = createTrail();
-  let t = 0;
-  for (let i = 0; i < 60 * 4; i++) {
-    t += STEP;
-    stepSteering(pet);
-    stepTrail(trail, pet, t);
-  }
-  const expected = Math.floor(pet.distanceWalked / STRIDE);
-  assert.ok(Math.abs(trail.prints.length - expected) <= 2, `${trail.prints.length} prints for ${expected} strides`);
-  // Walking right: feet alternate above and below his line.
-  const sides = trail.prints.slice(-4).map((p) => Math.sign(p.y - 500));
-  assert.deepEqual(sides, [sides[0], -sides[0], sides[0], -sides[0]]);
-  assert.equal(printSize(trail.prints[0], trail.prints[0].born + 1), 1);
-  assert.ok(printSize(trail.prints[0], trail.prints[0].born + PRINT_LIFE - 0.5) < 1);
-  // Keep walking long enough that old prints expire and the ring caps.
-  for (let i = 0; i < 60 * 20; i++) {
-    t += STEP;
-    if (i % 600 === 0) pet.target = { x: pet.pos.x < 700 ? 1300 : 100, y: 500 };
-    stepSteering(pet);
-    stepTrail(trail, pet, t);
-  }
-  assert.ok(trail.prints.length <= MAX_PRINTS);
-  assert.ok(trail.prints.every((p) => t - p.born <= PRINT_LIFE));
+  for (let i = 0; i < 80; i++) addPrint(trail, i, 0, i * 0.1);
+  assert.equal(trail.prints.length, MAX_PRINTS);
+  assert.equal(trail.prints[0].x, 16, "the oldest prints go first");
+  const p = trail.prints.at(-1);
+  assert.equal(printSize(p, p.born + 1), 1);
+  assert.ok(Math.abs(printSize(p, p.born + PRINT_LIFE - 0.5) - 0.5) < 1e-9);
+  pruneTrail(trail, 7.9 + PRINT_LIFE + 0.01);
+  assert.equal(trail.prints.length, 0);
 });
 
 function run(task, pet, opts, answerAt) {
@@ -65,6 +49,11 @@ for (const startX of [300, 1200]) {
     assert.ok(events[0].x < 0 || events[0].x + CARD.w > view.w, "starts partly off screen");
     const last = events.filter((e) => e.type === "card-move").at(-1);
     assert.ok(last.x >= 0 && last.x + CARD.w <= view.w, `dropped at x ${last.x}`);
+    // Facing the card he pulled in (it sits on the side he came from), then back to normal.
+    const cardSide = last.x + CARD.w / 2 < pet.pos.x ? 180 : 0;
+    assert.ok(Math.abs(((pet.facing - cardSide + 540) % 360) - 180) < 5, `facing ${pet.facing}, card at ${cardSide}`);
+    assert.equal(pet.anim, "walk");
+    assert.equal(pet.lookAt, null);
     assert.ok(last.y >= 0, `dropped at y ${last.y}`);
   });
 }

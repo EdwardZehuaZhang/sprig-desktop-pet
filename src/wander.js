@@ -48,6 +48,8 @@ export const wander = {
 
   start(pet) {
     settle(pet);
+    pet.anim = "walk";
+    pet.lookAt = null;
     // Stand still for a moment first so he doesn't bolt the instant he appears.
     return { phase: "pause", timer: rand(PAUSE_MIN, PAUSE_MAX) * 0.5, braking: false };
   },

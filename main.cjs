@@ -314,6 +314,12 @@ ipcMain.on("card:close", (event) => {
   if (isCard(event.sender)) card.close();
 });
 
+// Sprig's 3D model for his page.
+ipcMain.handle("sprig:model", () => {
+  const buf = fs.readFileSync(path.join(__dirname, "assets", "sprig.glb"));
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+});
+
 // With SPRIG_DEBUG=1, the page reports what it is doing to the terminal.
 ipcMain.on("sprig:log", (_event, msg) => {
   if (process.env.SPRIG_DEBUG === "1") console.log(`[sprig] ${msg}`);

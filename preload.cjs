@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("sprigHost", {
   onWorking: (fn) => ipcRenderer.on("sprig:working", (_e, msg) => fn(msg)),
   // Her focus timer ran out: { minutes }.
   onTimerDone: (fn) => ipcRenderer.on("sprig:timer-done", (_e, msg) => fn(msg)),
+  // His 3D model, read from disk by the main process (pages can't fetch file:// URLs).
+  loadModel: () => ipcRenderer.invoke("sprig:model"),
   card: CARD,
   debug: process.env.SPRIG_DEBUG === "1",
   demo: process.env.SPRIG_DEMO === "1",
