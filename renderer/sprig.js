@@ -3,7 +3,8 @@
 // footprints, and tells the main process whether the pointer is over him so
 // clicks only stop on him.
 
-import { createPet, stepSteering, STEP } from "../src/steering.js";
+import { createPet, stepSteering, settle, setGear, STEP } from "../src/steering.js";
+import { grab, hold, release, stepThrow } from "../src/throw.js";
 import { dirForFacing } from "../src/directions.js";
 import { wander } from "../src/wander.js";
 import { createTrail, addPrint, pruneTrail, printSize } from "../src/footprints.js";
@@ -116,6 +117,10 @@ function nextAntic() {
   return [next, next === antics.visit ? { pointer } : undefined];
 }
 
+// Picked up by the pointer, flying after a throw, or sitting dizzy after
+// landing (src/throw.js). null the rest of the time.
+let held = null;
+
 // Busy with a card, or one is already waiting its turn.
 const isCard = (t) => t === cards.fetch || t === cards.stow;
 const busyWithCard = () => isCard(task) || queue.some(([t]) => isCard(t));
@@ -124,6 +129,8 @@ function startPet() {
   fitCanvas();
   pet = createPet(view.w * 0.5, view.h * 0.8);
   taskState = task.start(pet, bounds, view);
+  // The film's recording rig steers its pointer to him with this.
+  if (host.demo) window.sprigAt = () => ({ x: pet.pos.x, y: pet.pos.y - (held ? held.lift : 0), h: BODY_H, task: task.id, held: held?.mode ?? null });
 }
 
 // Her answer on a card he brought ("photo", "start", "dismiss" or "closed").
@@ -149,6 +156,26 @@ host.onTimerDone(({ minutes }) => want(cards.fetch, { kind: "timer-done", data: 
 
 function tick(dt) {
   clock += dt;
+  pruneTrail(trail, clock);
+  if (held) {
+    lean = 0;
+    if (held.mode === "held") return;
+    const r = stepThrow(held, pet, dt, bounds);
+    if (held.landed) {
+      held.landed = false;
+      sounds.pat();
+    }
+    if (r === "done") {
+      held = null;
+      settle(pet);
+      setGear(pet, "walk");
+      pet.lookAt = null;
+      pet.anim = "walk";
+      // He gets over it: back to wandering, then whatever comes next.
+      setTask(wander);
+    }
+    return;
+  }
   const result = task.run(pet, taskState, dt, bounds, view);
   if (taskState.events) {
     for (const e of taskState.events) host.sendCard(e);
@@ -171,7 +198,6 @@ function tick(dt) {
   stepSteering(pet, dt);
   // His forward lean eases in while he runs, about half a second to settle.
   lean += ((pet.running ? 1 : 0) - lean) * 0.075;
-  pruneTrail(trail, clock);
   // Keep him on the glass, give or take one body width past the side edges:
   // fetching and stowing cards takes him out there, and wandering walks him
   // back in rather than snapping him.
@@ -196,7 +222,9 @@ function drawGround() {
 
   ctx.fillStyle = colours.shadow;
   ctx.beginPath();
-  ctx.ellipse(pet.pos.x, pet.pos.y - 1, BODY_W * 0.36, BODY_W * 0.09, 0, 0, Math.PI * 2);
+  // Lifted off the floor, his shadow shrinks.
+  const shrink = 1 / (1 + (held ? held.lift : 0) / 160);
+  ctx.ellipse(pet.pos.x, pet.pos.y - 1, BODY_W * 0.36 * shrink, BODY_W * 0.09 * shrink, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (host.debug) {
@@ -212,8 +240,11 @@ let overPet = false;
 
 function pointerOnSprig() {
   if (!pointer) return false;
-  // Cheap box check first; only then ask the model.
-  if (Math.abs(pointer.x - pet.pos.x) > BODY_W * 0.7 || pointer.y > pet.pos.y + 6 || pointer.y < pet.pos.y - BODY_H * 1.3) return false;
+  // While he is held the window keeps the pointer, wherever it goes.
+  if (held?.mode === "held") return true;
+  // Cheap box check first (where he is drawn, lifted or not); only then ask the model.
+  const feet = pet.pos.y - (held ? held.lift : 0);
+  if (Math.abs(pointer.x - pet.pos.x) > BODY_W * 0.7 || pointer.y > feet + 6 || pointer.y < feet - BODY_H * 1.3) return false;
   return model.hit(pointer.x, pointer.y);
 }
 
@@ -222,14 +253,34 @@ function updateHover() {
   if (now !== overPet) {
     overPet = now;
     host.setOverPet(now);
-    document.body.style.cursor = now ? "grab" : "";
+    document.body.style.cursor = now ? (held?.mode === "held" ? "grabbing" : "grab") : "";
     if (host.debug) host.log(`pointer ${now ? "over" : "off"} Sprig, clicks ${now ? "caught" : "pass through"}`);
   }
 }
 
 window.addEventListener("mousemove", (e) => {
   pointer = { x: e.clientX, y: e.clientY };
+  if (held?.mode === "held") hold(held, pet, pointer, clock);
   updateHover();
+});
+// Press on him to pick him up (not while he's busy with a card), let go to throw.
+window.addEventListener("mousedown", (e) => {
+  if (e.button !== 0 || !model || held || isCard(task)) return;
+  pointer = { x: e.clientX, y: e.clientY };
+  if (!pointerOnSprig()) return;
+  held = grab(pet, pointer, clock);
+  pet.vel.x = pet.vel.y = 0;
+  hold(held, pet, pointer, clock);
+  sounds.chirp();
+  document.body.style.cursor = "grabbing";
+  if (host.debug) host.log("picked up");
+});
+window.addEventListener("mouseup", (e) => {
+  if (held?.mode !== "held") return;
+  pointer = { x: e.clientX, y: e.clientY };
+  release(held, clock);
+  document.body.style.cursor = "";
+  if (host.debug) host.log(`thrown ${Math.hypot(held.vx, held.vy).toFixed(0)} px/s`);
 });
 document.addEventListener("mouseleave", () => {
   pointer = null;
@@ -254,14 +305,18 @@ function frame(now) {
     carry -= STEP;
   }
 
+  // Held or flying he flails with his arms out; dizzy he just stands.
+  const flailing = held && held.mode !== "dizzy";
   const landed = model.update(dt, {
     pos: pet.pos,
     facing: pet.facing,
-    clip: pet.anim,
-    speed: Math.hypot(pet.vel.x, pet.vel.y),
+    clip: flailing ? "push" : pet.anim,
+    speed: held ? 0 : Math.hypot(pet.vel.x, pet.vel.y),
     lean,
+    lift: held ? held.lift : 0,
+    roll: held ? held.roll : 0,
   });
-  for (const p of landed) {
+  for (const p of held ? [] : landed) {
     addPrint(trail, p.x, p.y, clock);
     // Out of sight past the edge, his feet make no sound.
     if (p.x > 0 && p.x < view.w) sounds.pat();

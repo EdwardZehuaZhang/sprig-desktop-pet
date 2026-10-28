@@ -24,6 +24,7 @@ const FOOT_DOWN = 0.006;
 const BLEND_RATE = 8; // per second, how fast one clip fades into another
 const MAX_LOOPS = 4; // walk loops per second at most (8 steps a second)
 const LEAN_MAX = 0.24; // radians of forward lean at a full run
+const PIVOT = 0.5 * PX_PER_UNIT; // px above his feet that he tumbles round
 
 // `data` is the GLB file's bytes (an ArrayBuffer).
 export async function createModel(canvas, data) {
@@ -48,15 +49,19 @@ export async function createModel(canvas, data) {
     meshes.push(o);
   });
 
-  // place (screen position) > tilt (15 degrees toward the camera) > yaw (facing) > scale > model
+  // place (screen position) > spin (tumbling when thrown, round his middle) >
+  // tilt (15 degrees toward the camera) > yaw (facing) > scale > model
   const place = new THREE.Group();
+  const spin = new THREE.Group();
   const tilt = new THREE.Group();
   const yaw = new THREE.Group();
   tilt.rotation.x = TILT;
+  tilt.position.y = -PIVOT;
   yaw.scale.setScalar(PX_PER_UNIT);
   yaw.add(root);
   tilt.add(yaw);
-  place.add(tilt);
+  spin.add(tilt);
+  place.add(spin);
   scene.add(place);
 
   const mixer = new THREE.AnimationMixer(root);
@@ -101,9 +106,11 @@ export async function createModel(canvas, data) {
   // Move him to `pos` (page px, his feet), facing `facing` (screen degrees:
   // 0 right, 90 toward the viewer), playing `clip` for a body moving at `speed`
   // px per second. Returns the screen spots where a foot came down this frame.
-  // `lean` (0 to 1) tips him forward, for running.
-  function update(dt, { pos, facing, clip, speed, lean = 0 }) {
-    place.position.set(pos.x, -pos.y, 0);
+  // `lean` (0 to 1) tips him forward, for running. `lift` (px) raises him off
+  // the floor and `roll` (radians) tumbles him, for being picked up and thrown.
+  function update(dt, { pos, facing, clip, speed, lean = 0, lift = 0, roll = 0 }) {
+    place.position.set(pos.x, -(pos.y - lift) + PIVOT, 0);
+    spin.rotation.z = -roll;
     // The model faces +Z (toward the camera) at yaw 0; facing 0 means nose to screen right.
     yaw.rotation.y = ((90 - facing) * Math.PI) / 180;
 
