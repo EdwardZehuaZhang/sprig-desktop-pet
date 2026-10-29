@@ -1,16 +1,93 @@
 {
   "name": "sprig-desktop-pet",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Sprig, a mint dragon desktop pet for macOS that nudges you off the screen.",
   "private": true,
   "type": "module",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --mac dmg --arm64"
   },
   "devDependencies": {
-    "electron": "^44.7.2"
+    "electron": "^44.7.2",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "Edward Zehua Zhang <edward.zehua.zhang@gmail.com>",
+  "homepage": "https://edwardzehuazhang.com/getsprig",
+  "build": {
+    "appId": "net.edwardzehuazhang.sprig",
+    "productName": "Sprig",
+    "copyright": "Edward Zehua Zhang",
+    "directories": {
+      "output": "dist"
+    },
+    "asar": true,
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "preload-card.cjs",
+      "package.json",
+      "renderer/**",
+      "src/**",
+      "assets/Sprig.icns",
+      "assets/sprig.glb",
+      "assets/sprig-sprites.json",
+      "assets/frames/sprig-*.png",
+      "node_modules/three/package.json",
+      "node_modules/three/build/three.module.js",
+      "node_modules/three/examples/jsm/loaders/GLTFLoader.js",
+      "node_modules/three/examples/jsm/utils/BufferGeometryUtils.js",
+      "!**/.DS_Store"
+    ],
+    "afterPack": "scripts/after-pack.cjs",
+    "mac": {
+      "category": "public.app-category.entertainment",
+      "icon": "assets/Sprig.icns",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "Sprig-${arch}.${ext}",
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSCameraUsageDescription": "Sprig only turns the camera on after you click Open camera on his card, to take a photo for your friends."
+      }
+    },
+    "dmg": {
+      "title": "Sprig",
+      "icon": "assets/Sprig.icns",
+      "contents": [
+        {
+          "x": 150,
+          "y": 190
+        },
+        {
+          "x": 410,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 560,
+        "height": 380
+      }
+    },
+    "electronLanguages": [
+      "en",
+      "en_GB",
+      "en-US"
+    ],
+    "compression": "maximum"
   },
   "dependencies": {
     "three": "^0.170.0"

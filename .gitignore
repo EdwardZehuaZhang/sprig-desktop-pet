@@ -4,3 +4,6 @@ node_modules/
 # DeepSeek-chan is built from 懒人工坊's MakerWorld figure; her files stay local (see ../deepseek-chan).
 assets/deepseek*.glb
 assets/frames/deepseek*-s.png
+
+# Build output (the dmg is uploaded as a release, not committed).
+dist/

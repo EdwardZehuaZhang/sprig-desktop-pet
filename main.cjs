@@ -33,6 +33,11 @@ let hidden = null; // while he is sent away: { since, until } (until is null if 
 let hideTimer = null; // brings him back when a timed hide runs out
 let timerDoneWhileHidden = null; // a focus timer that ended while he was hidden: { minutes }
 
+// The downloadable app keeps its settings under "Sprig". A copy run from the
+// project folder keeps "sprig-desktop-pet", so the two never share a lock or
+// a saved character.
+if (app.isPackaged) app.setPath("userData", path.join(app.getPath("appData"), "Sprig"));
+
 // Only one Sprig at a time: opening the app again while he is running just
 // brings him back if he was hidden, instead of starting a second copy.
 const firstInstance = app.requestSingleInstanceLock();
@@ -202,16 +207,21 @@ function refreshTray() {
           if (win && !win.isDestroyed()) win.webContents.send("sprig:sound", soundOn);
         },
       },
-      {
-        label: "Character",
-        submenu: Object.entries(CHARACTERS).map(([id, c]) => ({
-          label: c.label || c.name,
-          type: "radio",
-          checked: id === who,
-          enabled: hasFile(id),
-          click: () => switchCharacter(id),
-        })),
-      },
+      // Only characters whose model is actually here (the downloadable app
+      // ships Sprig alone), and no menu at all when there is only one.
+      ...(() => {
+        const here = Object.entries(CHARACTERS).filter(([id]) => hasFile(id));
+        if (here.length < 2) return [];
+        return [{
+          label: "Character",
+          submenu: here.map(([id, c]) => ({
+            label: c.label || c.name,
+            type: "radio",
+            checked: id === who,
+            click: () => switchCharacter(id),
+          })),
+        }];
+      })(),
       { type: "separator" },
       { label: `Put ${pet().name} to bed`, click: () => app.quit() },
     ]),
