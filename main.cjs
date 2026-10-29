@@ -7,12 +7,17 @@
 // ignores the mouse, so clicks fall through to whatever is underneath, except
 // while the pointer is over Sprig himself. The page decides that by checking
 // the alpha of his drawing under the pointer and tells us through IPC.
+//
+// She can also send him away for a while from the tray (hide for an hour, or
+// until she brings him back) without quitting: the glass is hidden and emptied,
+// and nothing fetches, chirps or pops a card until he is shown again.
 
 const { app, BrowserWindow, Tray, Menu, nativeImage, screen, ipcMain, session, systemPreferences, shell, powerMonitor } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { execFile } = require("node:child_process");
 const os = require("node:os");
+const { HIDE_CHOICES, startHide, hideExpired, hideLabel } = require("./src/hide.cjs");
 
 const DEMO = process.env.SPRIG_DEMO === "1";
 
@@ -24,6 +29,15 @@ let focus = null; // the running focus timer: { minutes, endsAt, tick }
 let seen = { app: null, since: 0 }; // the work app she has been in, and since when (ms)
 let lastOffer = 0; // when Sprig last offered a focus timer (ms)
 let soundOn = true; // his footsteps and chirps
+let hidden = null; // while he is sent away: { since, until } (until is null if open ended)
+let hideTimer = null; // brings him back when a timed hide runs out
+let timerDoneWhileHidden = null; // a focus timer that ended while he was hidden: { minutes }
+
+// Only one Sprig at a time: opening the app again while he is running just
+// brings him back if he was hidden, instead of starting a second copy.
+const firstInstance = app.requestSingleInstanceLock();
+if (!firstInstance) app.quit();
+app.on("second-instance", () => showPet());
 
 // Who lives on the desktop. Each one is a GLB in assets/ rigged the same way
 // (bones hips, leg_L, leg_R; clips Walk, Pull, Push, a loop a second each) with
@@ -73,7 +87,8 @@ function switchCharacter(id) {
   if (card && !card.isDestroyed()) card.close();
   if (tray) tray.setImage(trayIcon());
   refreshTray();
-  if (win && !win.isDestroyed()) win.reload();
+  // Hidden, the glass is empty; he loads fresh with the new character when shown.
+  if (win && !win.isDestroyed() && !hidden) win.reload();
 }
 
 // Photos between friends. Everyone's Sprig shares one folder (by default a
@@ -162,14 +177,22 @@ function refreshTray() {
     : seen.app
       ? `${pet().name} sees you working in ${seen.app}`
       : `${pet().name} is wandering`;
+  tray.setToolTip(hidden ? `${pet().name} (hidden)` : pet().name);
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: status, enabled: false },
+      { label: hidden ? hideLabel(hidden, pet().name) : status, enabled: false },
       { type: "separator" },
-      { label: "Ask for a photo now", click: () => win && win.webContents.send("sprig:ask-photo") },
+      // While hidden there is nothing to ask, so those two are greyed out.
+      { label: "Ask for a photo now", enabled: !hidden, click: () => win && win.webContents.send("sprig:ask-photo") },
       focus
         ? { label: "Stop the focus timer", click: () => stopFocus() }
-        : { label: "Start a focus timer now", click: () => win && win.webContents.send("sprig:ask-timer") },
+        : { label: "Start a focus timer now", enabled: !hidden, click: () => win && win.webContents.send("sprig:ask-timer") },
+      hidden
+        ? { label: `Show ${pet().name} now`, click: () => showPet() }
+        : {
+            label: `Hide ${pet().name} for a while`,
+            submenu: HIDE_CHOICES.map((c) => ({ label: c.label.replace("{name}", pet().name), click: () => hidePet(c.ms) })),
+          },
       {
         label: "Sounds",
         type: "checkbox",
@@ -195,6 +218,44 @@ function refreshTray() {
   );
 }
 
+// Send him away without quitting. The page is swapped for a blank one so his
+// loop stops (no footsteps, no cards on their way), and the glass is hidden so
+// it catches no clicks. The tray icon and the focus timer carry on.
+function hidePet(ms) {
+  clearTimeout(hideTimer);
+  hidden = startHide(Date.now(), ms);
+  if (card && !card.isDestroyed()) card.destroy();
+  if (win && !win.isDestroyed()) {
+    win.setIgnoreMouseEvents(true, { forward: true });
+    win.loadURL("about:blank").catch(() => {});
+    win.hide();
+  }
+  if (hidden.until !== null) hideTimer = setTimeout(showPet, ms);
+  refreshTray();
+}
+
+// Bring him back (from the tray, when the hide runs out, or when she opens the
+// app again). He starts afresh in the page; a timer that ended meanwhile gets
+// its "Time's up" card once he is back.
+function showPet() {
+  if (!hidden) return;
+  clearTimeout(hideTimer);
+  hidden = null;
+  if (win && !win.isDestroyed()) {
+    win.setIgnoreMouseEvents(true, { forward: true });
+    win.loadFile(path.join(__dirname, "renderer", "index.html"));
+    win.showInactive();
+    // The fresh page starts with sounds on, so tell it if she had them off.
+    const done = timerDoneWhileHidden;
+    win.webContents.once("did-finish-load", () => {
+      if (!soundOn) win.webContents.send("sprig:sound", false);
+      if (done) win.webContents.send("sprig:timer-done", done);
+    });
+  }
+  timerDoneWhileHidden = null;
+  refreshTray();
+}
+
 // The focus timer runs here, so it keeps time whatever Sprig is doing. The
 // minutes left show next to his icon in the menu bar.
 function startFocus(minutes) {
@@ -206,7 +267,8 @@ function startFocus(minutes) {
     if (left <= 0) {
       const done = focus.minutes;
       stopFocus();
-      if (win && !win.isDestroyed()) win.webContents.send("sprig:timer-done", { minutes: done });
+      if (hidden) timerDoneWhileHidden = { minutes: done };
+      else if (win && !win.isDestroyed()) win.webContents.send("sprig:timer-done", { minutes: done });
     }
   };
   focus.tick = setInterval(show, 1000);
@@ -248,6 +310,12 @@ function frontApp() {
 }
 
 async function watchWork() {
+  // Hidden: no offers. A timed hide that has run out also ends here, in case
+  // the Mac slept through the timer.
+  if (hidden) {
+    if (hideExpired(hidden, Date.now())) showPet();
+    return;
+  }
   const name = await frontApp();
   const now = Date.now();
   const working = name && isWorkApp(name) && powerMonitor.getSystemIdleTime() < IDLE_LIMIT;
@@ -334,6 +402,7 @@ function openCard(kind, data, x, y) {
 }
 
 ipcMain.on("sprig:card", (_event, msg) => {
+  if (hidden) return;
   if (msg.type === "card-open") return openCard(msg.kind, msg.data, msg.x, msg.y);
   if (!card || card.isDestroyed()) return;
   if (msg.type === "card-move") {
@@ -399,6 +468,7 @@ function seenFile() {
   return path.join(app.getPath("userData"), "seen-photos.json");
 }
 function watchFriends() {
+  if (hidden) return; // their photos wait in the folder, still unseen, until he is back
   let friends = [];
   try {
     friends = fs.readdirSync(SHARED, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== ME).map((d) => d.name);
@@ -476,7 +546,7 @@ ipcMain.on("sprig:log", (_event, msg) => {
 // A pet, not an app: no Dock icon, no app switcher entry.
 if (process.platform === "darwin") app.dock.hide();
 
-app.whenReady().then(() => {
+if (firstInstance) app.whenReady().then(() => {
   // Only the camera card may use the camera, and nothing may use anything else.
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     const video = permission === "media" && (details.mediaTypes || []).every((t) => t === "video");

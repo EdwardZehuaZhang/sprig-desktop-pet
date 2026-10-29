@@ -11,11 +11,19 @@ npm start
 
 Sprig appears near the bottom of the main screen and wanders. To quit, click his face in the menu bar and choose **Put Sprig to bed**.
 
+### Open him from the Desktop
+
+`scripts/make-desktop-app.sh` builds `~/Desktop/Sprig.app`, a small launcher with his face as the icon. Double click it to start him (no Terminal window). If he is already running, opening it again does not start a second copy; it just brings him back if he was hidden. Run the script again if the folder moves.
+
+### Hide him for a while
+
+Click his face in the menu bar and choose **Hide Sprig for a while**: 30 minutes, 1 hour, 2 hours, or until you bring him back. While hidden the glass window is gone (it catches no clicks), he makes no sounds, fetches no cards and offers no timer; friends' photos wait in the shared folder until he is back. The tray icon stays and its menu shows **Show Sprig now**. A timed hide ends on its own. If a focus timer runs out while he is hidden, the "Time's up" card comes when he returns. **Put Sprig to bed** still quits him.
+
 `SPRIG_DEMO=1 npm start` shows the new behaviours quickly: he fetches the camera a few seconds after start (or after you unlock the screen), offers the focus timer after 20 s of work instead of 10 minutes, and the timer card gets a 1 minute option. The tray menu also has **Ask for a photo now** and **Start a focus timer now**.
 
 `SPRIG_DEBUG=1 npm start` prints what he is doing once a second, notes every time the pointer moves on or off him, and draws his current target as a small red ring.
 
-`npm test` checks the walking maths without opening a window.
+`npm test` checks the walking maths and the hide timing without opening a window.
 
 ## How it works
 
