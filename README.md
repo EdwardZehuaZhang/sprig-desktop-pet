@@ -1,3 +1,9 @@
+<!-- ez-banner:start -->
+<p align="center">
+  <a href="https://edwardzehuazhang.com"><img src=".github/assets/banner.png" alt="Sprig Desktop Pet, by Edward Zhang" width="100%"></a>
+</p>
+<!-- ez-banner:end -->
+
 # Sprig desktop pet
 
 Sprig is a little mint dragon who lives on your Mac desktop, based on Ines's plush. His job, eventually, is to help you get off the screen. This is the first prototype: steps 1 to 3 of the build order in the Desktop Goose teardown.
@@ -40,3 +46,21 @@ Click his face in the menu bar and choose **Hide Sprig for a while**: 30 minutes
 - **Focus timer**. Every 10 s the main process asks macOS which app is in front (`lsappinfo`, no permissions needed) and how long since the last key press or mouse move. After 10 minutes of steady work in a work app (code editors, Figma, Office, Notion, Adobe apps and so on, not browsers) he brings a timer card offering a pomodoro: 25, 45 (the default) or 60 minutes. Start it and he takes the card away; the minutes left show next to his icon in the menu bar. When time is up he brings the "Time's up" card back. He won't offer again for 30 minutes after an offer or a timer.
 
 The drawings in `assets/frames` come from the Sprig turnaround. No Desktop Goose code, art or sound is used.
+
+<!-- ez-footer:start -->
+---
+
+<p align="center">
+  <a href="https://edwardzehuazhang.com"><img src=".github/assets/footer.png" alt="Edward Zhang, built in Singapore" width="100%"></a>
+</p>
+
+<p align="center">
+  <a href="https://edwardzehuazhang.com">Website</a> &nbsp;&middot;&nbsp;
+  <a href="https://github.com/EdwardZehuaZhang">GitHub</a> &nbsp;&middot;&nbsp;
+  <a href="https://www.kelin.studio">Kelin Studio</a>
+</p>
+
+<p align="center">
+  <sub>Built by <a href="https://edwardzehuazhang.com">Edward Zhang</a> in Singapore.</sub>
+</p>
+<!-- ez-footer:end -->
